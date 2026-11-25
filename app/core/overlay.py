@@ -1,0 +1,212 @@
+"""Semi-transparent topmost break / alarm countdown overlay (Tkinter subprocess)."""
+
+import argparse
+import json
+import logging
+import subprocess
+import sys
+import threading
+from typing import Optional
+
+from app.config import BASE_DIR
+from app.models.settings import OverlayConfig
+
+logger = logging.getLogger(__name__)
+
+
+class OverlayManager:
+    """Spawns and manages the independent Tkinter overlay subprocess."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proc: Optional[subprocess.Popen] = None
+
+    def show_break_overlay(
+        self,
+        duration_seconds: int,
+        title: str,
+        subtitle: str,
+        config: OverlayConfig,
+        is_alarm: bool = False,
+    ) -> bool:
+        if not config.enabled or duration_seconds <= 0:
+            return False
+
+        self.dismiss()
+
+        payload = {
+            "duration_seconds": duration_seconds,
+            "title": title,
+            "subtitle": subtitle,
+            "is_alarm": is_alarm,
+            "opacity": config.opacity,
+            "fullscreen": config.fullscreen,
+            "allow_early_dismiss": config.allow_early_dismiss,
+            "auto_close_on_finish": config.auto_close_on_finish,
+        }
+
+        creationflags = 0
+        if sys.platform == "win32":
+            creationflags = subprocess.CREATE_NO_WINDOW
+
+        try:
+            with self._lock:
+                self._proc = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-m",
+                        "app.core.overlay",
+                        "--payload",
+                        json.dumps(payload, ensure_ascii=False),
+                    ],
+                    cwd=str(BASE_DIR),
+                    creationflags=creationflags,
+                )
+            return True
+        except Exception as exc:
+            logger.warning("Failed to launch overlay: %s", exc)
+            return False
+
+    def dismiss(self) -> None:
+        with self._lock:
+            if self._proc and self._proc.poll() is None:
+                try:
+                    self._proc.terminate()
+                    self._proc.wait(timeout=2)
+                except Exception:
+                    try:
+                        self._proc.kill()
+                    except Exception:
+                        pass
+            self._proc = None
+
+
+def _run_tk_overlay(payload: dict) -> None:
+    import tkinter as tk
+
+    total_seconds = max(1, int(payload.get("duration_seconds", 300)))
+    remaining = [total_seconds]
+    title = payload.get("title", "休息時間")
+    subtitle = payload.get("subtitle", "")
+    is_alarm = bool(payload.get("is_alarm", False))
+    opacity = float(payload.get("opacity", 0.90))
+    fullscreen = bool(payload.get("fullscreen", True))
+    allow_dismiss = bool(payload.get("allow_early_dismiss", True))
+    auto_close = bool(payload.get("auto_close_on_finish", True))
+
+    bg_color = "#1F1218" if is_alarm else "#0F172A"
+    card_color = "#2D1822" if is_alarm else "#1E293B"
+    accent_color = "#FB7185" if is_alarm else "#38BDF8"
+    badge_text = "⏰ 鬧鐘提醒 · Task & Break" if is_alarm else "休息與任務切換 · Task & Break"
+
+    root = tk.Tk()
+    root.title("專注時鐘 · 提醒")
+    root.configure(bg=bg_color)
+    root.overrideredirect(True)
+    root.attributes("-topmost", True)
+    root.attributes("-alpha", opacity)
+
+    screen_w = root.winfo_screenwidth()
+    screen_h = root.winfo_screenheight()
+
+    if fullscreen:
+        root.geometry(f"{screen_w}x{screen_h}+0+0")
+    else:
+        win_w, win_h = 720, 400
+        pos_x = (screen_w - win_w) // 2
+        pos_y = (screen_h - win_h) // 2
+        root.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
+
+    container = tk.Frame(root, bg=bg_color)
+    container.place(relx=0.5, rely=0.5, anchor="center")
+
+    tk.Label(
+        container,
+        text=badge_text,
+        font=("Microsoft JhengHei UI", 14, "bold"),
+        fg=accent_color,
+        bg=bg_color,
+    ).pack(pady=(0, 12))
+
+    tk.Label(
+        container,
+        text=title,
+        font=("Microsoft JhengHei UI", 24, "bold"),
+        fg="#F8FAFC",
+        bg=bg_color,
+    ).pack(pady=(0, 18))
+
+    timer_var = tk.StringVar()
+    tk.Label(
+        container,
+        textvariable=timer_var,
+        font=("Consolas", 76, "bold"),
+        fg="#FFFFFF",
+        bg=bg_color,
+    ).pack(pady=(0, 16))
+
+    bar_width = 500
+    canvas = tk.Canvas(
+        container,
+        width=bar_width,
+        height=10,
+        bg="#334155",
+        highlightthickness=0,
+    )
+    canvas.pack(pady=(0, 22))
+    bar_rect = canvas.create_rectangle(0, 0, bar_width, 10, fill=accent_color, width=0)
+
+    if subtitle:
+        card = tk.Frame(container, bg=card_color, padx=26, pady=14)
+        card.pack(pady=(0, 22), fill="x")
+        tk.Label(
+            card,
+            text=subtitle,
+            font=("Microsoft JhengHei UI", 16, "bold"),
+            fg="#E2E8F0",
+            bg=card_color,
+            wraplength=500,
+            justify="center",
+        ).pack()
+
+    if allow_dismiss:
+        btn = tk.Button(
+            container,
+            text="關閉 (Esc)",
+            font=("Microsoft JhengHei UI", 11),
+            fg="#CBD5E1",
+            bg="#334155",
+            activebackground="#475569",
+            activeforeground="#FFFFFF",
+            relief="flat",
+            padx=20,
+            pady=8,
+            cursor="hand2",
+            command=root.destroy,
+        )
+        btn.pack()
+        root.bind("<Escape>", lambda _e: root.destroy())
+
+    def _tick() -> None:
+        sec = remaining[0]
+        mins, secs = divmod(max(0, sec), 60)
+        timer_var.set(f"{mins:02d}:{secs:02d}")
+        ratio = max(0.0, sec / total_seconds)
+        canvas.coords(bar_rect, 0, 0, int(bar_width * ratio), 10)
+
+        if sec <= 0:
+            if auto_close:
+                root.destroy()
+            return
+        remaining[0] -= 1
+        root.after(1000, _tick)
+
+    _tick()
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--payload", required=True)
+    args = parser.parse_args()
+    _run_tk_overlay(json.loads(args.payload))

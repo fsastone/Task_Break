@@ -1,0 +1,55 @@
+from typing import List
+from app.models.block import BlockPreset, CognitiveMode
+
+COGNITIVE_PRESETS: List[BlockPreset] = [
+    BlockPreset(
+        id="preset_sprint",
+        mode=CognitiveMode.SPRINT,
+        name="快速衝刺",
+        short_label="25分專注 + 5分休息",
+        duration_minutes=30,
+        break_override_minutes=None,
+        color="#F59E0B",
+        summary="降低啟動阻力，適合高抗拒任務快速破冰。",
+    ),
+    BlockPreset(
+        id="preset_flow",
+        mode=CognitiveMode.FLOW,
+        name="標準心流",
+        short_label="55分專注 + 5分休息",
+        duration_minutes=60,
+        break_override_minutes=None,
+        color="#3B82F6",
+        summary="每小時整點切換，平衡專注與節律休息。",
+    ),
+    BlockPreset(
+        id="preset_deep",
+        mode=CognitiveMode.DEEP,
+        name="深度專案",
+        short_label="80分專注 + 10分休息",
+        duration_minutes=90,
+        break_override_minutes=10,
+        color="#8B5CF6",
+        summary="貼合 90 分鐘超日節律，適合深度架構與開發。",
+    ),
+    BlockPreset(
+        id="preset_low_switch",
+        mode=CognitiveMode.LOW_SWITCH,
+        name="低切換營運",
+        short_label="59分專注 + 1分切換",
+        duration_minutes=60,
+        break_override_minutes=1,
+        color="#10B981",
+        summary="極小化中斷成本，適合低負荷行政與追蹤。",
+    ),
+    BlockPreset(
+        id="preset_alarm",
+        mode=CognitiveMode.ALARM,
+        name="⏰ 鬧鐘提醒",
+        short_label="5分鐘定時提醒",
+        duration_minutes=5,
+        break_override_minutes=0,
+        color="#F43F5E",
+        summary="定時提醒事項（在備註填寫提醒內容，如：會議提醒、補水）。",
+    ),
+]
