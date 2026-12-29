@@ -96,8 +96,14 @@ export function shiftDateStr(dateStr, deltaDays) {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
+export function clearToasts() {
+  const container = document.getElementById('toast-container');
+  if (container) container.innerHTML = '';
+}
+
 export function showToast(message, type = 'info', { undoAction = null, duration = 5000 } = {}) {
   const container = document.getElementById('toast-container');
+  if (!container || container.classList.contains('hidden')) return;
   const colors = {
     info: 'bg-slate-800 border-slate-600 text-slate-100',
     success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',

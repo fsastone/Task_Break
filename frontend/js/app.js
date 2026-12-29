@@ -4,6 +4,7 @@
  */
 import {
   api,
+  clearToasts,
   formatSeconds,
   hhmmToMinutes,
   minutesToHHMM,
@@ -43,6 +44,14 @@ async function setMiniMode(enabled) {
   state.isMiniMode = enabled;
   fullAppEl.classList.toggle('hidden', enabled);
   miniAppEl.classList.toggle('hidden', !enabled);
+
+  const toastContainer = document.getElementById('toast-container');
+  if (enabled) {
+    clearToasts();
+  }
+  if (toastContainer) {
+    toastContainer.classList.toggle('hidden', enabled);
+  }
 
   const size = state.settings?.mini_window_size || 'md';
   updateMiniSizeButtons(size);
@@ -617,6 +626,10 @@ async function bootstrap() {
     state.presets = presetData.presets;
     await loadTodaySchedule(true);
     await pollRuntimeStatus();
+
+    if (new URLSearchParams(window.location.search).get('mini') === '1') {
+      await setMiniMode(true);
+    }
 
     setInterval(pollRuntimeStatus, 1000);
     setInterval(() => timeline.updateNowIndicator(), 15000);

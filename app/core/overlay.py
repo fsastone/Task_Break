@@ -81,6 +81,90 @@ class OverlayManager:
             self._proc = None
 
 
+def _force_overlay_topmost_and_focus(root) -> None:
+    """Enforce Win32 WS_EX_TOPMOST and foreground keyboard focus so Esc works immediately."""
+    try:
+        root.attributes("-topmost", True)
+        root.lift()
+        root.focus_force()
+    except Exception:
+        pass
+
+    if sys.platform != "win32":
+        return
+
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+
+        user32.GetParent.argtypes = [wintypes.HWND]
+        user32.GetParent.restype = wintypes.HWND
+        user32.GetForegroundWindow.argtypes = []
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.AttachThreadInput.argtypes = [
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.BOOL,
+        ]
+        user32.AttachThreadInput.restype = wintypes.BOOL
+        user32.SetWindowPos.argtypes = [
+            wintypes.HWND,
+            wintypes.HWND,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            wintypes.UINT,
+        ]
+        user32.SetWindowPos.restype = wintypes.BOOL
+        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.BringWindowToTop.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        user32.SetFocus.argtypes = [wintypes.HWND]
+        user32.SetFocus.restype = wintypes.HWND
+
+        wid = root.winfo_id()
+        hwnd = user32.GetParent(wid) or wid
+        if not hwnd:
+            return
+
+        HWND_TOPMOST = -1
+        SWP_NOMOVE = 0x0002
+        SWP_NOSIZE = 0x0001
+        SWP_SHOWWINDOW = 0x0040
+
+        fg_hwnd = user32.GetForegroundWindow()
+        cur_tid = kernel32.GetCurrentThreadId()
+        fg_tid = (
+            user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+        )
+
+        attached = False
+        if fg_tid and fg_tid != cur_tid:
+            attached = bool(user32.AttachThreadInput(fg_tid, cur_tid, True))
+        try:
+            user32.SetWindowPos(
+                hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+            )
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+            user32.SetFocus(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(fg_tid, cur_tid, False)
+    except Exception as exc:
+        logger.debug("Could not force overlay foreground focus: %s", exc)
+
+
 def _run_tk_overlay(payload: dict) -> None:
     import tkinter as tk
 
@@ -185,7 +269,7 @@ def _run_tk_overlay(payload: dict) -> None:
             command=root.destroy,
         )
         btn.pack()
-        root.bind("<Escape>", lambda _e: root.destroy())
+        root.bind_all("<Escape>", lambda _e: root.destroy())
 
     def _tick() -> None:
         sec = remaining[0]
@@ -202,6 +286,11 @@ def _run_tk_overlay(payload: dict) -> None:
         root.after(1000, _tick)
 
     _tick()
+    root.update_idletasks()
+    root.update()
+    _force_overlay_topmost_and_focus(root)
+    # Re-assert once after 150ms in case Windows Toast notification fires simultaneously
+    root.after(150, lambda: _force_overlay_topmost_and_focus(root))
     root.mainloop()
 
 
